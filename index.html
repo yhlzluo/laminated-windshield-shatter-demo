@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Laminated Windshield &amp; Ceramic Shatter Lab — Vanilla HTML5 Canvas + Web Audio</title>
+<meta name="description" content="Zero-dependency MIT interactive HTML5 Canvas & Web Audio demo simulating laminated auto safety-glass spiderweb cracks, porcelain shards, and procedural impact SFX.">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #090d16; color: #e2e8f0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 20px 14px; }
+  header { max-width: 780px; width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+  h1 { font-size: 1.25rem; margin: 0; color: #f8fafc; }
+  .links { font-size: 0.88rem; display: flex; gap: 12px; flex-wrap: wrap; }
+  .links a { color: #38bdf8; text-decoration: none; }
+  .links a:hover { text-decoration: underline; }
+  .bar { max-width: 780px; width: 100%; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 7px 12px; font-size: 0.88rem; cursor: pointer; }
+  button.active { background: #0284c7; border-color: #38bdf8; }
+  button.primary { background: #ef4444; border-color: #f87171; font-weight: 600; }
+  canvas { max-width: 780px; width: 100%; height: auto; border-radius: 14px; border: 1px solid #1e293b; background: #0b1120; touch-action: manipulation; cursor: crosshair; }
+  .note { max-width: 780px; width: 100%; font-size: 0.86rem; color: #94a3b8; margin-top: 12px; line-height: 1.6; }
+  .note a { color: #38bdf8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Laminated Windshield &amp; Ceramic Shatter Lab</h1>
+  <div class="links">
+    <a href="https://ventnow.top/tools/windshield-smash/" target="_blank" rel="noopener">Full Windshield Smasher</a>
+    <a href="https://ventnow.top/tools/ceramic-vase-smash/" target="_blank" rel="noopener">Full Ceramic Smasher</a>
+    <a href="https://ventnow.top/" target="_blank" rel="noopener">All 54 Toys (ventnow.top)</a>
+  </div>
+</header>
+<div class="bar">
+  <div class="btns">
+    <button id="m-glass" class="active" type="button">🚗 Laminated Windshield</button>
+    <button id="m-vase" type="button">🏺 Porcelain Vase</button>
+    <button id="btn-mute" type="button">🔊 SFX On</button>
+  </div>
+  <div class="btns">
+    <button id="btn-burst" class="primary" type="button">💥 Full Shatter (Space)</button>
+    <button id="btn-reset" type="button">✨ Reset</button>
+  </div>
+</div>
+<canvas id="stage" width="760" height="430"></canvas>
+<p class="note">
+  Click or tap anywhere on the canvas to generate procedural laminated safety-glass fractures or bounce glazed ceramic shards with zero-asset Web Audio synthesis.
+  MIT open-source demo extracted from <a href="https://ventnow.top/" target="_blank" rel="noopener">VentNow — Virtual Rage Room &amp; 54 Free Browser Physics Toys</a>.
+  Source on <a href="https://github.com/yhlzluo/laminated-windshield-shatter-demo" target="_blank" rel="noopener">GitHub</a>.
+</p>
+<script>
+(function () {
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d');
+  var W = canvas.width, H = canvas.height, FLOOR = 365;
+  var mode = 'glass', muted = false, shake = 0;
+  var impacts = [], shards = [], floorShards = [], caved = false, integrity = 100, vaseBroken = false;
+  var G = { topL: 130, topR: 630, botL: 78, botR: 682, topY: 50, botY: 318 };
+
+  function playSfx(heavy, ceramic) {
+    if (muted) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ac = window._ac || (window._ac = new AC());
+      if (ac.state === 'suspended') ac.resume();
+      var t = ac.currentTime;
+      if (ceramic) {
+        (heavy ? [1420, 2180, 3290, 4450] : [1720, 2740]).forEach(function (f, i) {
+          var o = ac.createOscillator(), g = ac.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(f + Math.random() * 140, t + i * 0.01);
+          g.gain.setValueAtTime(0.09, t + i * 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.16 + i * 0.015);
+          o.connect(g); g.connect(ac.destination); o.start(t + i * 0.01); o.stop(t + 0.22);
+        });
+      } else {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'triangle'; o.frequency.setValueAtTime(heavy ? 120 : 175, t);
+        o.frequency.exponentialRampToValueAtTime(38, t + 0.15);
+        g.gain.setValueAtTime(heavy ? 0.26 : 0.16, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+        o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.19);
+      }
+      var dur = heavy ? 0.24 : 0.13;
+      var len = Math.floor(ac.sampleRate * dur);
+      var buf = ac.createBuffer(1, len, ac.sampleRate);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.24));
+      var src = ac.createBufferSource(); src.buffer = buf;
+      var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(heavy ? 2400 : 3400, t);
+      var ng = ac.createGain(); ng.gain.setValueAtTime(heavy ? 0.26 : 0.15, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(bp); bp.connect(ng); ng.connect(ac.destination); src.start(t);
+    } catch (e) {}
+  }
+
+  function resetAll() {
+    impacts = []; shards = []; floorShards = []; caved = false; integrity = 100; vaseBroken = false;
+  }
+
+  function fullShatter(ox, oy) {
+    var cx = ox != null ? ox : W / 2, cy = oy != null ? oy : 210;
+    shake = 20;
+    if (mode === 'glass') {
+      if (caved) { resetAll(); return; }
+      caved = true; integrity = 0; playSfx(true, false);
+      for (var i = 0; i < 84; i++) {
+        var px = 110 + Math.random() * 540, py = 65 + Math.random() * 240;
+        var a = Math.atan2(py - cy, px - cx), sp = 2.5 + Math.random() * 9.5;
+        shards.push({ x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 3.5, sz: 6 + Math.random() * 14, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.35, color: i % 2 ? '#e0f2fe' : '#ffffff', bounce: false, life: 1 });
+      }
+    } else {
+      if (vaseBroken) { vaseBroken = false; return; }
+      vaseBroken = true; playSfx(true, true);
+      var cols = ['#ffffff', '#e2e8f0', '#2563eb', '#1d4ed8'];
+      for (var j = 0; j < 44; j++) {
+        var ang = Math.random() * Math.PI * 2, sp2 = 2.5 + Math.random() * 9;
+        shards.push({ x: W / 2 + (Math.random() - 0.5) * 80, y: 230 + (Math.random() - 0.5) * 100, vx: Math.cos(ang) * sp2, vy: Math.sin(ang) * sp2 - 4, sz: 7 + Math.random() * 14, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.32, color: cols[j % cols.length], bounce: true, bounces: 0, life: 1 });
+      }
+      setTimeout(function () { vaseBroken = false; }, 650);
+    }
+  }
+
+  function hit(px, py) {
+    if (mode === 'glass') {
+      if (caved) { resetAll(); return; }
+      integrity = Math.max(0, integrity - 22);
+      shake = 11; playSfx(false, false);
+      var y = Math.max(G.topY + 14, Math.min(G.botY - 14, py));
+      var t = (y - G.topY) / (G.botY - G.topY);
+      var x = Math.max(G.topL + (G.botL - G.topL) * t + 16, Math.min(G.topR + (G.botR - G.topR) * t - 16, px));
+      var rays = [];
+      for (var i = 0; i < 15; i++) {
+        rays.push({ a: (Math.PI * 2 * i) / 15 + (Math.random() - 0.5) * 0.28, len: 55 + Math.random() * 105, bend: (Math.random() - 0.5) * 0.24 });
+      }
+      impacts.push({ x: x, y: y, rings: [16, 35, 62], rays: rays });
+      for (var s = 0; s < 16; s++) {
+        var a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 6.5;
+        shards.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2.5, sz: 4 + Math.random() * 8, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, color: s % 2 ? '#ffffff' : '#bae6fd', bounce: false, life: 0.92 });
+      }
+      if (integrity <= 0) fullShatter(x, y);
+    } else {
+      fullShatter(px, py);
+    }
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    var r = canvas.getBoundingClientRect();
+    hit((e.clientX - r.left) * (W / r.width), (e.clientY - r.top) * (H / r.height));
+  });
+  document.getElementById('m-glass').onclick = function () { mode = 'glass'; this.classList.add('active'); document.getElementById('m-vase').classList.remove('active'); resetAll(); };
+  document.getElementById('m-vase').onclick = function () { mode = 'vase'; this.classList.add('active'); document.getElementById('m-glass').classList.remove('active'); resetAll(); };
+  document.getElementById('btn-mute').onclick = function () { muted = !muted; this.textContent = muted ? '🔇 Muted' : '🔊 SFX On'; };
+  document.getElementById('btn-burst').onclick = function () { fullShatter(); };
+  document.getElementById('btn-reset').onclick = resetAll;
+  document.addEventListener('keydown', function (e) { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); fullShatter(); } });
+
+  function glassPath() {
+    ctx.beginPath(); ctx.moveTo(G.topL, G.topY); ctx.lineTo(G.topR, G.topY); ctx.lineTo(G.botR, G.botY); ctx.lineTo(G.botL, G.botY); ctx.closePath();
+  }
+
+  function loop() {
+    ctx.save();
+    ctx.fillStyle = '#0b1120'; ctx.fillRect(0, 0, W, H);
+    if (shake > 0.3) { ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); shake *= 0.84; }
+
+    if (mode === 'glass') {
+      ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(114, 34); ctx.lineTo(646, 34); ctx.lineTo(706, 326); ctx.lineTo(54, 326); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#334155'; ctx.fillRect(20, 326, W - 40, H - 326);
+      ctx.save(); glassPath(); ctx.clip();
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(70, 48, 620, 275);
+      ctx.strokeStyle = 'rgba(100,116,139,0.5)'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(232, 266, 44, 0, Math.PI * 2); ctx.stroke();
+      if (!caved) {
+        var g = ctx.createLinearGradient(110, 50, 640, 320);
+        g.addColorStop(0, 'rgba(186,230,253,0.22)'); g.addColorStop(1, 'rgba(14,165,233,0.12)');
+        ctx.fillStyle = g; ctx.fillRect(70, 48, 620, 275);
+        impacts.forEach(function (im) {
+          im.rings.forEach(function (rr, ri) {
+            ctx.strokeStyle = ri === 0 ? 'rgba(255,255,255,0.85)' : 'rgba(224,242,254,0.52)';
+            ctx.lineWidth = ri === 0 ? 1.7 : 1;
+            ctx.beginPath();
+            for (var k = 0; k <= 12; k++) {
+              var a = (Math.PI * 2 * k) / 12, j = rr * (0.88 + ((k * 13 + ri * 5) % 9) * 0.03);
+              if (k === 0) ctx.moveTo(im.x + Math.cos(a) * j, im.y + Math.sin(a) * j);
+              else ctx.lineTo(im.x + Math.cos(a) * j, im.y + Math.sin(a) * j);
+            }
+            ctx.closePath(); ctx.stroke();
+          });
+          im.rays.forEach(function (r) {
+            var mx = im.x + Math.cos(r.a + r.bend) * r.len * 0.5, my = im.y + Math.sin(r.a + r.bend) * r.len * 0.5;
+            var ex = im.x + Math.cos(r.a) * r.len, ey = im.y + Math.sin(r.a) * r.len;
+            ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(im.x, im.y); ctx.lineTo(mx, my); ctx.lineTo(ex, ey); ctx.stroke();
+          });
+        });
+      } else {
+        ctx.fillStyle = '#f8fafc'; ctx.font = '700 20px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('WINDSHIELD CAVED IN — Tap to reset', W / 2, 195);
+      }
+      ctx.restore();
+      glassPath(); ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 5; ctx.stroke();
+    } else {
+      ctx.fillStyle = '#111827'; ctx.fillRect(0, FLOOR, W, H - FLOOR);
+      floorShards.forEach(function (fs) {
+        ctx.save(); ctx.translate(fs.x, fs.y); ctx.rotate(fs.rot); ctx.fillStyle = fs.color;
+        ctx.beginPath(); ctx.moveTo(0, -fs.sz * 0.45); ctx.lineTo(fs.sz * 0.6, fs.sz * 0.35); ctx.lineTo(-fs.sz * 0.5, fs.sz * 0.3); ctx.closePath(); ctx.fill(); ctx.restore();
+      });
+      if (!vaseBroken) {
+        ctx.save(); ctx.translate(W / 2, FLOOR - 118);
+        ctx.beginPath(); ctx.moveTo(-36, -135); ctx.lineTo(36, -135); ctx.quadraticCurveTo(26, -105, 30, -84);
+        ctx.bezierCurveTo(94, -50, 90, 48, 48, 118); ctx.lineTo(-48, 118); ctx.bezierCurveTo(-90, 48, -94, -50, -30, -84);
+        ctx.quadraticCurveTo(-26, -105, -36, -135); ctx.closePath();
+        var grd = ctx.createLinearGradient(-85, 0, 85, 0);
+        grd.addColorStop(0, '#cbd5e1'); grd.addColorStop(0.35, '#ffffff'); grd.addColorStop(1, '#94a3b8');
+        ctx.fillStyle = grd; ctx.fill(); ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 4; ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    for (var i = shards.length - 1; i >= 0; i--) {
+      var sh = shards[i];
+      sh.x += sh.vx; sh.y += sh.vy; sh.vy += 0.38; sh.rot += sh.vr;
+      if (sh.bounce && sh.y >= FLOOR + (i % 16)) {
+        sh.y = FLOOR + (i % 16); sh.vy *= -0.34; sh.vx *= 0.65; sh.bounces++;
+        if (sh.bounces >= 2 && Math.abs(sh.vy) < 1.2) {
+          floorShards.push({ x: sh.x, y: sh.y, sz: sh.sz, rot: sh.rot, color: sh.color });
+          if (floorShards.length > 140) floorShards.shift();
+          shards.splice(i, 1); continue;
+        }
+      } else {
+        sh.life -= 0.017;
+        if (sh.life <= 0 || sh.y > H + 24) { shards.splice(i, 1); continue; }
+      }
+      ctx.save(); ctx.globalAlpha = Math.max(0, sh.life); ctx.translate(sh.x, sh.y); ctx.rotate(sh.rot); ctx.fillStyle = sh.color;
+      ctx.beginPath(); ctx.moveTo(0, -sh.sz * 0.55); ctx.lineTo(sh.sz * 0.55, sh.sz * 0.4); ctx.lineTo(-sh.sz * 0.45, sh.sz * 0.35); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    ctx.restore();
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>
